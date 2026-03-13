@@ -1,0 +1,210 @@
+\documentclass[10pt]{article} % de schimbat?
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[small]{titlesec}
+\usepackage{tgpagella}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{subcaption}
+% \usepackage[paperheight=16cm,paperwidth=12cm,textwidth=10cm]{geometry}
+
+\usepackage{lipsum}% for some dummy text
+\usepackage[colorlinks=true,pdfborder={0 0 0},linkcolor=red]{hyperref}
+
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+\geometry{
+ 	left=25mm,
+ 	top=20mm,
+ 	right=25mm
+}
+
+\title{\textbf{Detectarea și recunoașterea facială a personajelor din desenul animat Scooby-Doo. Prezentarea soluției} \\[1em] \large Concepte și Aplicații în Vederea Artificială-Tema 2}
+\author{Bercaru Alexandru-Mihai}
+\date{Ianuarie 2026}
+
+\begin{document}
+
+\maketitle
+
+\section*{Descrierea temei}
+Scopul acestei teme a fost de a dezvolta un sistem automat de detecție și recunoaștere facială pentru personajele din desenul Scooby-Doo. Sistemul implementează o abordare bazată pe metoda ferestrei glisante și utilizează drept caracteristici ale imaginilor histograme de gradienți orientați, care sunt învățate folosind un model liniar de clasificare (mașini cu vectori suport).
+
+\section*{Îmbunătățiri aduse codului de la laborator}
+\subsection*{Fereastră glisantă aplicată imaginilor de dimensiune variabilă}
+Pentru a putea detecta fețele indiferent de mărime, am ales să păstrez constantă dimensiunea ferestrei glisante și să micșorez imaginile, păstrând raportul de aspect constant. Astfel, fețele mai mari în imaginea originală, care depășesc dimensiunea ferestrei glisante, pot fi detectate cu ușurință în imaginile de dimensiune mai mică. Implementarea algoritmului de glisare a ferestrei pe o imagine de test a fost modificată astfel încât descriptorii să fie calculați pentru fiecare imagine din piramidă, iar coordonatele detecțiilor ( \textit{xmin}, \textit{ymin}, \textit{xmax}, \textit{ymax}) să fie recalculate în raport cu dimensiunile imaginii inițiale. Presupunând că suntem la nivelul \(layer\) al piramidei (am efectuat \(layer-1\) scalări), iar la fiecare nivel lungimea și lățimea imaginii sunt redimensionate cu un factor   \(resizeScale\), atunci coordonatele ferestrei de încadrare din imaginea inițială pot fi calculate astfel:
+\[ \mathit{coordInit} = \mathit{coordRedim} \cdot \mathit{resizeScale}^{\mathit{layer}} \]
+
+\begin{figure}[H]
+    \centering
+	\includegraphics[scale=0.3]{piramida.jpg}
+        \caption{Piramida de imagini obținută pentru o imagine din setul de validare. Glisarea ferestrei va fi aplicată pe fiecare imagine în parte}
+        \label{fig:piramida}
+\end{figure}
+
+\subsection*{Antrenarea modelelor cu exemple puternic negative}
+Atât modelul de clasificare folosit la task-ul de detecție, cât și cele folosite pentru recunoașterea personajelor, au fost antrenate cu exemple puternic negative, respectând umătorii pași:
+\begin{itemize}
+	\item Din setul de antrenare, am ales o submulțime de 100 de imagini dintr-un anumit director, pe care am rulat detectorul. Am considerat detecții pozitive acele ferestre care sunt maxime locale și au un scor strict pozitiv
+	\item Am verificat acuratețea detecțiilor de la pasul anterior. O detecție este corectă dacă există cel puțin un ”bounding box” al unei fețe în acea imagine astfel încât \( IOU(boundingBoxTrue, detection) > 0.3 \) (pentru task-ul de recunoaștere, apare o condiție suplimentară - personajul pentru care antrenez modelul să fie același cu personajul reprezentat în fereastra de încadrare). Pentru detecțiile fals pozitive, am calculat vectorii de caracteristici și am extins mulțimea datelor de antrenare cu vectorii corespunzători exemplelor puternic negative (am adăugat, de asemenea, eticheta 0 acelor exemple). Am reantrenat modelul, cu noul set de date.
+	\item Am repetat cei doi pași anteriori pentru 2-3 iterații, asigurându-mă ca la fiecare iterație să modific directorul din care aleg submulțimea de antrenare. De exemplu, pentru modelul antrenat astfel încât să îl recunoască pe Fred, am ales mai întâi 100 de imagini din directorul ”shaggy”, apoi alte 100 din directorul ”daphne”, pentru a penaliza cât mai multe detecții fals pozitive cu scor mare, ”forțând” astfel algoritmul să creeze o graniță de separare cât mai bună între fețele cu Fred și fețele celorlalte personaje.
+\end{itemize}
+
+
+\begin{figure}[H]
+    \centering
+	\includegraphics[scale=0.5]{HNM_cod.jpg}
+        \caption{Fragment din funcția care implementează antrenarea cu exemple puternic negative.}
+        \label{fig:HNM_cod}
+\end{figure}
+
+\subsection*{Folosirea unei ferestre dreptunghiulare}
+Întrucât fețele anumitor personaje nu sunt încadrate perfect de pătrate, am ales să folosesc o fereastră al cărei aspect ratio să fie similar cu raportul mediu întâlnit în setul de antrenare. Astfel, pentru modelul folosit la task-ul de detecție, am ales o fereastă cu \( aspectRatio = 0.75 \), în timp ce pentru modelele folosite la recunoaștere, alegerea a fost făcută în funcție de aspectul fiecărei fețe - de exemplu, pentru Velma am ales o fereastră cu \( aspectRatio = 1 \), în tiimp ce pentru Shaggy, mai potrivit a fost \( aspectRatio = 0.66 \).
+
+\section*{Task 1: Detectare facială}
+
+Pentru o procesare eficientă a descriptorilor pozitivi și negativi din imaginile de antrenare, mai întâi am salvat fețele într-un nou director, iar adnotările au fost stocate sub forma unui dicționar, în care cheile sunt reprezentate de numele imaginii și folderul căreia îi aparține (de exemplu: \textit{shaggy\_0001.jpg},  \textit{fred\_0999.jpg}), iar valoarea corespunzătoare fiecărei cheie este o listă de perechi de forma $([xmin, ymin, xmax, ymax], character)$.  
+\vspace{0.5cm}
+
+\noindent \textbf{Descriptorii pozitivi} au fost obținuți în urma prelucrării exemplelor pozitive de antrenare (fețele decupate din imagini), care au fost scalate la dimensiunea ferestrei, din care au fost extrase ulterior histogramele de gradienți orientați. Pentru a mări numărul de exemple de antrenare, am ales să aplic rotații (la 90, 180 și 270 de grade) exemplelor scalate. \textbf{Exmplele negative} au fost extrase aleator din imaginile de antrenare, astfel încât să nu existe o suprapunere mai mare de 0.3 cu nicio fereastră adnotată din acea imagine.  Modelul de detecție facială folosește drept clasificator un SVM antrenat cu exemple puternic negative. Cea mai bună performanță a fost obținută pentru 12000 de exemple negative, fereastra de dimensiune (36, 48) și $ threshold = 2.5$
+
+\begin{figure}[H]
+    \centering
+	\includegraphics[scale=0.5]{precizie_medie_all_faces.png}
+        \caption{Performanța modelului de detecție pe datele de validare.}
+        \label{fig:precizie_medie_all_faces}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+
+    % Row 1
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=4cm]{valOK.jpg}
+        \caption{Detecție corectă}
+        \label{fig:a}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=4cm]{valNOTOK.jpg}
+        \caption{Detecții fals pozitive}
+        \label{fig:b}
+    \end{subfigure}
+\caption{Glisarea ferestrei pe imagini din mulțimea de validare}
+    \label{fig:val}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+
+    % Row 1
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=4cm]{detectii_ok_all.jpg}
+        \caption{Detecție corectă}
+        \label{fig:a}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=4cm]{multe_detectii_all.jpg}
+        \caption{Detecții fals pozitive (și adevărat pozitive)}
+        \label{fig:b}
+    \end{subfigure}
+\caption{Glisarea ferestrei pe imagini din mulțimea de testare (fake test)}
+    \label{fig:faketest}
+\end{figure}
+
+\section*{Task 2: Recunoaștere facială}
+Pentru această sarcină, am ales o abordare cu 4 clasificatori diferiți, câte unul pentru fiecare personaj. Pentru un model de recunoaștere a unui personaj, exemplele pozitive constau, de această dată, doar în fețele acelui personaj apărute în imaginile de antrenare, iar pentru exemplele negative, am inclus atât patch-uri cu fundal, dar și restul de fețe din imaginile de antrenare. Raportul dintre imaginile de fundal și imaginile cu fețe în rândul exemplelor negative este (aproximativ) 1:1. Drept caracteristici ale imaginilor, am ales să adaug, pe lângă HOG, și caracteristici referitoare la culoare (mai precis, am construit un vector din valorile interpolate ale canalelor Hue și Saturation).
+
+\begin{figure}[H]
+    \centering
+	\includegraphics[scale=0.6]{featurevec.jpg}
+        \caption{Funcția prin care se obțin descriptorii exemplelor pozitive și negative pentru antrenarea modelelor de recunoaștere facială}
+        \label{fig:featurevec}
+\end{figure}
+
+\noindent Pentru aceste modele, am obținut performanțe variabile - precizie medie de aproximativ $60\%$ pentru recunoașterea lui Daphne și a Velmei, însă pentru Fred și Shaggy am obținut o precizie medie mult mai slabă.
+
+
+
+\section*{Soluție alternativă: YOLOv8}
+Pentru a folosi acest model specializat pe detecția obiectelor, a fost necesară prelucrarea datelor de antrenare și a adnotărilor corespunzătoare, pentru a respecta formatul impus (”bounding box”-urile sunt date prin coordonatele centrului, lungime și lățime, iar toate valorile sunt normalizate). Pentru cele două sarcini, am ales să folosesc 400 de imagini de antrenare și 80 de validare, iar rețeaua a fost antrenată pentru 15 epoci, folosind batch-uri de câte 8 imagini. În etapa de testare, modelul returnează, pentru fiecare imagine, o listă de predicții, ce conține tensori cu coordonatele casetelor, scorurile și clasele. 
+
+\begin{figure}[H]
+    \centering
+	\includegraphics[scale=0.5]{precizie_medie_all_faces_bonus.png}
+        \caption{Precizia medie pentru task-ul de detecție facială folsind modelul yolov8}
+        \label{fig:all}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+
+    % Row 1
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=5cm]{precizie_medie_fred_bonus.png}
+        \caption{Fred}
+        \label{fig:a}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=5cm]{precizie_medie_daphne_bonus.png}
+        \caption{Daphne}
+        \label{fig:b}
+    \end{subfigure}
+
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=5cm]{precizie_medie_shaggy_bonus.png}
+        \caption{Shaggy}
+        \label{fig:a}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[height=5cm]{precizie_medie_velma_bonus.png}
+        \caption{Velma}
+        \label{fig:b}
+    \end{subfigure}
+\caption{Precizia medie pentru task-ul de recunoaștere a fiecărui personaj}
+    \label{fig:bonusrec}
+\end{figure}
+
+
+\end{document}
+
+% https://medium.com/@yunusgurguz11/step-by-step-face-detection-and-recognition-with-yolov8-part-1-eb6f52972107
+
